@@ -1,5 +1,8 @@
-{ pkgs }:
-pkgs.writeShellApplication {
+# The shared smoke of paolino/dev-assets, then what only tmux-ws knows: the
+# program serves its web interface, and the DEB and the RPM hold its files.
+{ pkgs, sharedSmoke }:
+let sharedExe = pkgs.lib.getExe sharedSmoke;
+in pkgs.writeShellApplication {
   name = "linux-artifact-smoke";
   runtimeInputs = [
     pkgs.coreutils
@@ -7,49 +10,36 @@ pkgs.writeShellApplication {
     pkgs.curl
     pkgs.dpkg
     pkgs.findutils
+    pkgs.git
     pkgs.gnugrep
     pkgs.rpm
+    pkgs.tmux # the program calls it as it starts
   ];
   text = ''
-    usage() {
-      echo "usage: linux-artifact-smoke --artifacts-dir DIR --artifact-version VERSION" >&2
-    }
-
+    # every option of the shared smoke takes a value
     artifactsDir=""
     artifactVersion=""
+    options=()
     while [ "$#" -gt 0 ]; do
       case "$1" in
-        --artifacts-dir)
-          artifactsDir="$2"
-          shift 2
-          ;;
+        --artifacts-dir) artifactsDir="$2" ;;
         --artifact-version)
           artifactVersion="$2"
-          shift 2
+          options+=("$1" "$2")
           ;;
-        --help)
-          usage
-          exit 0
-          ;;
-        *)
-          usage
-          exit 2
-          ;;
+        *) options+=("$1" "$2") ;;
       esac
+      shift 2
     done
-
     test -n "$artifactsDir"
     test -n "$artifactVersion"
+    # some steps below change folder
+    artifactsDir="$(cd "$artifactsDir" && pwd)"
 
     tmpDir="$(mktemp -d)"
     trap 'rm -rf "$tmpDir"' EXIT
 
-    findTmuxWs() {
-      executable="$1"
-      test -n "$executable"
-      "$executable" --help >/dev/null
-    }
-
+    # the static files a package tree holds, its links resolved inside the tree
     findUi() {
       root="$1"
       staticLink="$(find "$root" -type l -path '*/share/tmux-ws/static' -print -quit)"
@@ -59,17 +49,15 @@ pkgs.writeShellApplication {
       }
       staticTarget="$(readlink "$staticLink")"
       case "$staticTarget" in
-        /nix/store/*) packagedStatic="$root$staticTarget" ;;
+        /*) packagedStatic="$root$staticTarget" ;;
         *) packagedStatic="$(dirname "$staticLink")/$staticTarget" ;;
       esac
-      test -s "$packagedStatic/index.html" || {
-        echo "artifact smoke: missing share/tmux-ws/static/index.html in $root" >&2
-        exit 1
-      }
-      test -s "$packagedStatic/index.js" || {
-        echo "artifact smoke: missing share/tmux-ws/static/index.js in $root" >&2
-        exit 1
-      }
+      for file in index.html index.js; do
+        test -s "$packagedStatic/$file" || {
+          echo "artifact smoke: missing share/tmux-ws/static/$file in $root" >&2
+          exit 1
+        }
+      done
     }
 
     smokeUi() {
@@ -80,6 +68,7 @@ pkgs.writeShellApplication {
       (
         cd "$destination/run"
         "$executable" \
+          --static-dir "$3" \
           --host 127.0.0.1 \
           --port "$port" \
           --base-dir "$destination/base"
@@ -105,48 +94,38 @@ pkgs.writeShellApplication {
       grep -Fq 'src="index.js' "$response"
     }
 
-    smokeAppImage() {
-      appImage="$1"
-      destination="$2"
-      cp "$appImage" "$destination/tmux-ws.AppImage"
-      chmod +x "$destination/tmux-ws.AppImage"
-      (
-        cd "$destination"
-        ./tmux-ws.AppImage --appimage-extract >/dev/null
-      )
-      findUi "$destination/squashfs-root"
-      entrypoint="$(readlink "$destination/squashfs-root/entrypoint")"
-      case "$entrypoint" in
-        /nix/store/*) executable="$destination/squashfs-root$entrypoint" ;;
-        *) executable="$destination/squashfs-root/$entrypoint" ;;
-      esac
-      findTmuxWs "$executable"
-      smokeUi "$executable" "$destination"
+    prefix="tmux-ws-$artifactVersion-x86_64-linux"
+    (cd "$artifactsDir" && sha256sum --check --strict SHA256SUMS)
+    cmp "$artifactsDir/$prefix.AppImage" "$artifactsDir/tmux-ws.AppImage"
+
+    # the shared smoke refuses the AppImage under its second name
+    mkdir -p "$tmpDir/shared" "$tmpDir/appimage" "$tmpDir/deb" "$tmpDir/rpm"
+    for kind in AppImage deb rpm; do
+      cp "$artifactsDir/$prefix.$kind" "$tmpDir/shared/"
+    done
+    ${sharedExe} --artifacts-dir "$tmpDir/shared" "''${options[@]}"
+    cp "$artifactsDir/$prefix.AppImage" "$tmpDir/appimage/tmux-ws.AppImage"
+    chmod +x "$tmpDir/appimage/tmux-ws.AppImage"
+    (cd "$tmpDir/appimage" && ./tmux-ws.AppImage --appimage-extract >/dev/null)
+    root="$tmpDir/appimage/squashfs-root"
+    findUi "$root"
+    entrypoint="$(readlink "$root/entrypoint")"
+    program="$root/''${entrypoint#/}"
+    # the program looks for its web files beside itself. The link there names a
+    # store path, which the machine running this test need not have, so the
+    # server is handed the folder the AppImage holds.
+    test -L "$(dirname "$(dirname "$program")")/share/tmux-ws/static" || {
+      echo "artifact smoke: the program would not find its web interface" >&2
+      exit 1
     }
+    smokeUi "$program" "$tmpDir/appimage" "$packagedStatic"
 
-    versionedPrefix="tmux-ws-$artifactVersion-x86_64-linux"
-    versionedAppImage="$artifactsDir/$versionedPrefix.AppImage"
-    deb="$artifactsDir/$versionedPrefix.deb"
-    rpm="$artifactsDir/$versionedPrefix.rpm"
-    stableAppImage="$artifactsDir/tmux-ws.AppImage"
-
-    test -f "$versionedAppImage"
-    test -f "$deb"
-    test -f "$rpm"
-    test -f "$stableAppImage"
-    test -f "$artifactsDir/SHA256SUMS"
-
-    mkdir -p "$tmpDir/versioned-appimage" "$tmpDir/stable-appimage" "$tmpDir/deb" "$tmpDir/rpm"
-    smokeAppImage "$versionedAppImage" "$tmpDir/versioned-appimage"
-    smokeAppImage "$stableAppImage" "$tmpDir/stable-appimage"
-    dpkg-deb -x "$deb" "$tmpDir/deb"
+    dpkg-deb -x "$artifactsDir/$prefix.deb" "$tmpDir/deb"
     findUi "$tmpDir/deb"
-    findTmuxWs "$(find "$tmpDir/deb" -type f -name tmux-ws -perm -u+x -print -quit)"
     (
       cd "$tmpDir/rpm"
-      rpm2cpio "$rpm" | cpio -idm --quiet
+      rpm2cpio "$artifactsDir/$prefix.rpm" | cpio -idm --quiet
     )
     findUi "$tmpDir/rpm"
-    findTmuxWs "$(find "$tmpDir/rpm" -type f -name tmux-ws -perm -u+x -print -quit)"
   '';
 }

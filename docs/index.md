@@ -42,7 +42,7 @@ Download the `.deb` file from the
 run these commands from your Downloads directory:
 
 ```bash
-sudo apt install ./tmux-ws-*-x86_64-linux.deb
+sudo dpkg -i tmux-ws-0.5.2-x86_64-linux.deb
 tmux-ws --host 127.0.0.1 --port 8080 --base-dir "$HOME"
 ```
 
@@ -53,9 +53,13 @@ Download the `.rpm` file from the
 run:
 
 ```bash
-sudo dnf install ./tmux-ws-*-x86_64-linux.rpm
+sudo rpm -U --nosignature tmux-ws-0.5.2-x86_64-linux.rpm
 tmux-ws --host 127.0.0.1 --port 8080 --base-dir "$HOME"
 ```
+
+Only root can change what these packages install. An earlier package is
+replaced by installing the new one over it; on a machine that also has Nix,
+the new package first prints what to do.
 
 ### macOS on Apple Silicon
 

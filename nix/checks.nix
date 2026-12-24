@@ -159,7 +159,8 @@ let
         require_value "$ci" '.jobs."pr-preview".permissions | keys | sort | join(",")' 'contents,issues,pull-requests' 'PR preview minimal permissions'
         require_query "$ci" '.jobs."pr-preview".steps[] | select(.uses == "actions/checkout@v6")' 'PR preview checkout step'
         require_query "$ci" '.jobs."pr-preview".steps[] | select(.uses == "cachix/cachix-action@v17" and .with.name == "paolino")' 'PR preview Cachix step'
-        require_query "$ci" '.jobs."pr-preview".steps[] | select(.uses == "paolino/dev-assets/static-preview@main" and .with.comment == true)' 'shared static-preview publication step with comment'
+        # shellcheck disable=SC2016
+        require_query "$ci" '.jobs."pr-preview".steps[] | select(.uses == "paolino/dev-assets/static-preview@main" and .with.comment == "''${{ github.event.pull_request.head.repo.fork == false }}")' 'shared static-preview publication step, commenting unless from a fork'
         preview_path="$(yq -r '.jobs."pr-preview".steps[] | select(.uses == "paolino/dev-assets/static-preview@main") | .with.path' "$ci")"
         if test "''${preview_path##*/}" != tmux-ws-pr-preview || ! grep -Fq runner.temp <<<"$preview_path"; then
           echo 'workflow contract: static-preview must publish the writable runner-temp directory' >&2
@@ -216,37 +217,19 @@ let
             exit 1
           fi
         done
-        grep -Fq 'retention-days: 30' "$linux"
-        test "$(yq -r '.jobs."build-and-smoke"."runs-on"' "$linux")" = nixos
-        grep -Fq 'cachix/cachix-action@v17' "$linux"
-        grep -Fq 'name: paolino' "$linux"
-        # shellcheck disable=SC2016
-        grep -Fq 'authToken: ''${{ secrets.CACHIX_AUTH_TOKEN }}' "$linux"
-        if grep -Fq 'cachix/install-nix-action' "$linux"; then
-          echo 'workflow contract: hosted-runner Nix installer in Linux release workflow' >&2
-          exit 1
-        fi
-        # shellcheck disable=SC2016
-        grep -Fq 'test "''${GITHUB_REF_NAME#v}" = "$(nix run --quiet .#release-consistency -- --version)"' "$linux"
+        require_query "$linux" '.jobs.linux.uses | test("^paolino/dev-assets/[.]github/workflows/linux-packages[.]yml@[0-9a-f]{40}$")' 'shared Linux packages workflow at a commit'
+        require_value "$linux" '.jobs.linux.with.publish' "\''${{ github.event_name == 'push' }}" 'Linux publication only on a tag push'
         grep -Fq 'nix run --quiet .#release-consistency -- --mode publish' "$linux"
-        grep -Fq 'nix build -L .#linux-release-artifacts' "$linux"
-        # shellcheck disable=SC2016
-        grep -Fq 'nix run .#linux-artifact-smoke -- --artifacts-dir "$(readlink -f result)" --artifact-version "$(nix run --quiet .#release-consistency -- --version)"' "$linux"
-        # shellcheck disable=SC2016
-        if grep -Fq '$(scripts/release/get-cabal-version)' "$linux"; then
-          echo 'workflow contract: bare Linux release version lookup outside Nix' >&2
+        if grep -Fq 'scripts/release/get-cabal-version' "$linux" \
+          || grep -Fq 'scripts/release/check-version-consistency' "$linux"; then
+          echo 'workflow contract: bare Linux release version or consistency lookup outside Nix' >&2
           exit 1
         fi
-        if grep -Fq 'scripts/release/check-version-consistency --mode publish' "$linux"; then
-          echo 'workflow contract: bare Linux publish consistency outside Nix' >&2
-          exit 1
-        fi
-        grep -Fq "gh release upload \"\$TAG\" result/* --clobber" "$linux"
         grep -Fq 'Wait for the planner-created GitHub release' "$darwin"
         grep -Fq "gh release upload \"\$TAG\" \"\$ASSET\" --clobber" "$darwin"
         grep -Fq 'scripts/release/get-cabal-version' "$darwin"
         grep -Fq 'bash scripts/render-homebrew-formulas.sh' "$darwin"
-        test "$(yq -r '.jobs."build-and-release"."runs-on"' "$darwin")" = macos-14
+        test "$(yq -r '.jobs."build-and-release"."runs-on"' "$darwin")" = macos-15
         grep -Fq 'cachix/install-nix-action@v30' "$darwin"
         grep -Fq 'share/tmux-ws/static' "$darwin"
         grep -Fq 'curl --fail --silent --show-error' "$darwin"
@@ -319,8 +302,8 @@ let
           exit 1
         fi
         grep -Fq 'releases/latest/download/tmux-ws.AppImage' <<<"$quick_start" || { echo 'docs/service contract: Quick start must install the stable release AppImage' >&2; exit 1; }
-        grep -Fq 'sudo apt install' <<<"$quick_start" || { echo 'docs/service contract: Quick start must include the released DEB path' >&2; exit 1; }
-        grep -Fq 'sudo dnf install' <<<"$quick_start" || { echo 'docs/service contract: Quick start must include the released RPM path' >&2; exit 1; }
+        grep -Fq 'sudo dpkg -i' <<<"$quick_start" || { echo 'docs/service contract: Quick start must include the released DEB path' >&2; exit 1; }
+        grep -Fq 'sudo rpm -U' <<<"$quick_start" || { echo 'docs/service contract: Quick start must include the released RPM path' >&2; exit 1; }
         if grep -Fq 'nix develop' <<<"$quick_start"; then
           echo 'docs/service contract: Quick start must not require the Nix development shell' >&2
           exit 1
