@@ -139,7 +139,8 @@ jobs:
       - uses: paolino/dev-assets/static-preview@main
         with:
           path: ${{ runner.temp }}/tmux-ws-pr-preview
-          comment: true
+          # a fork's token cannot comment
+          comment: ${{ github.event.pull_request.head.repo.fork == false }}
 
   dev-shell:
     name: Dev shell build
@@ -156,7 +157,7 @@ jobs:
 
   build-darwin:
     name: Darwin build
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
       - uses: cachix/install-nix-action@v30

@@ -1,5 +1,8 @@
 name: Linux release artifacts
 
+# Builds, installs and publishes the AppImage, DEB and RPM with the shared
+# workflow of paolino/dev-assets. Only a v* tag publishes.
+
 on:
   pull_request:
     branches: [main]
@@ -10,61 +13,32 @@ on:
 permissions:
   contents: read
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-
 jobs:
-  build-and-smoke:
-    name: Build and smoke Linux artifacts
-    runs-on: nixos
-    steps:
-      - uses: actions/checkout@v6
-      - uses: cachix/cachix-action@v17
-        with:
-          name: paolino
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
-      - name: Verify Cabal release consistency for a tag
-        if: github.event_name == 'push'
-        run: |
-          test "${GITHUB_REF_NAME#v}" = "$(nix run --quiet .#release-consistency -- --version)"
-          nix run --quiet .#release-consistency -- --mode publish
-      - name: Build Linux artifacts
-        run: nix build -L .#linux-release-artifacts
-      - name: Smoke installed Linux artifacts
-        run: nix run .#linux-artifact-smoke -- --artifacts-dir "$(readlink -f result)" --artifact-version "$(nix run --quiet .#release-consistency -- --version)"
-      - name: Upload review artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: tmux-ws-linux-${{ github.sha }}
-          path: result/*
-          retention-days: 30
-      - name: Mint a scoped release token
-        if: github.event_name == 'push'
-        id: release-token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ vars.CI_APP_ID }}
-          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
-          owner: lambdasistemi
-          repositories: tmux-ws
-          permission-contents: write
-      - name: Wait for the planner-created GitHub release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          for _attempt in $(seq 1 30); do
-            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null; then
-              exit 0
-            fi
-            sleep 10
-          done
-          printf 'planner-created release not visible for %s\n' "$TAG" >&2
-          exit 1
-      - name: Attach Linux assets to existing release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ steps.release-token.outputs.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" result/* --clobber --repo "$GITHUB_REPOSITORY"
+  linux:
+    name: linux
+    permissions:
+      contents: write
+    uses: paolino/dev-assets/.github/workflows/linux-packages.yml@f0b6965054349ee866e4a1261efd378594382058
+    with:
+      # --help: with no arguments the program serves and does not return.
+      # earlier-version: a release has to install over the published 0.5.2-2; a
+      # build that publishes nothing carries the current version, so it is
+      # tried over an older one
+      programs: |
+        [{"name": "tmux-ws",
+          "release-output": "linux-release-artifacts",
+          "dev-output": "linux-dev-release-artifacts",
+          "smoke-args": "--help",
+          "usage-grep": "Serve the tmux-ws SPA",
+          "earlier-version": "${{ github.event_name == 'push' && '0.5.2-2' || '0.0.1' }}",
+          "dev-tag": "dev-linux"}]
+      mode: ${{ github.event_name == 'push' && 'release' || 'dev-linux' }}
+      tag: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      publish: ${{ github.event_name == 'push' }}
+      # the title the release planner gives, should the release not be there
+      release-title: ${{ github.event_name == 'push' && github.ref_name || '' }}
+      version-command: nix run --quiet .#release-consistency -- --version
+      check-command: 'test "${TAG#v}" = "$(nix run --quiet .#release-consistency -- --version)" && nix run --quiet .#release-consistency -- --mode publish'
+      notes-command: 'scripts/release/extract-notes "${TAG#v}"'
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}

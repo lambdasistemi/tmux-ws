@@ -20,7 +20,7 @@ env:
 jobs:
   build-and-release:
     name: Publish tmux-ws for aarch64-darwin
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v6
 

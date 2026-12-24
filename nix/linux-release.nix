@@ -1,32 +1,26 @@
-{ pkgs, bundlers, cabalVersion, devVersion, linuxTmuxWs, }:
+# The Linux release files of tmux-ws: the AppImage, DEB and RPM of the shared
+# packaging of paolino/dev-assets, the AppImage again under the name the
+# download links use, and SHA256SUMS over the four. The DEB and the RPM install
+# under /opt/tmux-ws, writable by root alone.
+{ pkgs, system, mkLinuxArtifacts, bundlers, cabalVersion, devVersion, tmuxWs, }:
 let
-  appImage = bundlers.toAppImage linuxTmuxWs;
-  deb = bundlers.toDEB linuxTmuxWs;
-  rpm = bundlers.toRPM linuxTmuxWs;
   mkArtifacts = artifactVersion:
-    pkgs.runCommand "tmux-ws-linux-artifacts-${artifactVersion}" {
-      nativeBuildInputs = [ pkgs.coreutils pkgs.findutils ];
-    } ''
-      appimage="$(find ${appImage} -type f -name '*.AppImage' -print -quit)"
-      debFile="$(find ${deb} -type f -name '*.deb' -print -quit)"
-      rpmFile="$(find ${rpm} -type f -name '*.rpm' -print -quit)"
-
-      test -n "$appimage"
-      test -n "$debFile"
-      test -n "$rpmFile"
-
+    let
+      shared = mkLinuxArtifacts {
+        inherit pkgs system bundlers artifactVersion;
+        executableName = "tmux-ws";
+        version = cabalVersion;
+        glibcPackage = tmuxWs;
+      };
+    in pkgs.runCommand "tmux-ws-linux-artifacts-${artifactVersion}" { } ''
+      base=tmux-ws-${artifactVersion}-x86_64-linux
       mkdir -p "$out"
-      cp -L "$appimage" "$out/tmux-ws-${artifactVersion}-x86_64-linux.AppImage"
-      cp "$debFile" "$out/tmux-ws-${artifactVersion}-x86_64-linux.deb"
-      cp "$rpmFile" "$out/tmux-ws-${artifactVersion}-x86_64-linux.rpm"
-      cp "$out/tmux-ws-${artifactVersion}-x86_64-linux.AppImage" "$out/tmux-ws.AppImage"
+      cp ${shared}/$base.AppImage ${shared}/$base.deb ${shared}/$base.rpm "$out/"
+      cp "$out/$base.AppImage" "$out/tmux-ws.AppImage"
       (
         cd "$out"
-        sha256sum \
-          "tmux-ws-${artifactVersion}-x86_64-linux.AppImage" \
-          "tmux-ws-${artifactVersion}-x86_64-linux.deb" \
-          "tmux-ws-${artifactVersion}-x86_64-linux.rpm" \
-          tmux-ws.AppImage > SHA256SUMS
+        sha256sum "$base.AppImage" "$base.deb" "$base.rpm" tmux-ws.AppImage \
+          > SHA256SUMS
       )
     '';
 in {

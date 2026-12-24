@@ -40,10 +40,16 @@ also provides versioned native x86_64 DEB and RPM packages. Download the one
 for your distribution, then install it with the matching package manager:
 
 ```bash
-sudo apt install ./tmux-ws-*-x86_64-linux.deb
+# Debian or Ubuntu
+sudo dpkg -i tmux-ws-0.5.2-x86_64-linux.deb
 
-sudo dnf install ./tmux-ws-*-x86_64-linux.rpm
+# Fedora or RHEL
+sudo rpm -U --nosignature tmux-ws-0.5.2-x86_64-linux.rpm
 ```
+
+Only root can change what these packages install. An earlier package is
+replaced by installing the new one over it; on a machine that also has Nix,
+the new package first prints what to do.
 
 ### macOS with Homebrew
 

@@ -54,21 +54,27 @@ On Debian or Ubuntu, install the downloaded package and then use the canonical
 `tmux-ws` executable:
 
 ```bash
-sudo apt install ./tmux-ws-*-x86_64-linux.deb
+sudo dpkg -i tmux-ws-0.5.2-x86_64-linux.deb
 tmux-ws --help
 ```
+
+Only root can change what these packages install. An earlier package is
+replaced by installing the new one over it; on a machine that also has Nix,
+the new package first prints what to do.
 
 On an RPM-based distribution, use the equivalent RPM package:
 
 ```bash
-sudo dnf install ./tmux-ws-*-x86_64-linux.rpm
+sudo rpm -U --nosignature tmux-ws-0.5.2-x86_64-linux.rpm
 tmux-ws --help
 ```
 
-Pull requests and manual workflow runs build and smoke artifacts only; they do
+Pull requests and manual workflow runs build, install and smoke artifacts only; they do
 not publish production assets. An immutable `v*` tag attaches production assets
-only to the planner-created release. Attachment is idempotent and does not
-delete or recreate that release.
+to the release the planner created for that tag. The Linux files are attached
+only after they were installed and run; should that release be missing, the
+Linux job makes it, named by the tag. Attachment is idempotent and does not
+delete or recreate a release.
 
 `v0.3.0` is immutable and remains unchanged; it will not be rewritten or deleted.
 `v0.3.1` is the corrective publication that introduced the canonical

@@ -5,6 +5,8 @@
     nixpkgs.follows = "haskellNix/nixpkgs-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     dev-assets-mkdocs.url = "github:paolino/dev-assets?dir=mkdocs";
+    # the commit is in flake.lock; Dependabot moves it, with the workflows' pins
+    dev-assets.url = "github:paolino/dev-assets";
     purescript-overlay = {
       url = "github:paolino/purescript-overlay/fix/remove-nodePackages";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -52,13 +54,18 @@
           cp ${project.packages.tmux-ws}/bin/tmux-ws "$out/bin/tmux-ws"
           ln -s ${project.packages.static} "$out/share/tmux-ws/static"
         '';
-        linuxTmuxWs = tmuxWs;
         linuxRelease = import ./nix/linux-release.nix {
-          inherit pkgs cabalVersion devVersion linuxTmuxWs;
-          bundlers = bundlers.bundlers.${system};
+          inherit pkgs system cabalVersion devVersion tmuxWs;
+          inherit (inputs) bundlers;
+          inherit (inputs.dev-assets.lib) mkLinuxArtifacts;
         };
-        linuxArtifactSmoke =
-          import ./nix/linux-artifact-smoke.nix { inherit pkgs; };
+        linuxArtifactSmoke = import ./nix/linux-artifact-smoke.nix {
+          inherit pkgs;
+          sharedSmoke = inputs.dev-assets.lib.mkLinuxArtifactSmoke {
+            inherit pkgs system;
+            artifacts = [ "appimage" "deb" "rpm" ];
+          };
+        };
         checksWithApps = import ./nix/checks.nix {
           inherit pkgs;
           inherit (project) components;
